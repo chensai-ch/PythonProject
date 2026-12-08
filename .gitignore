@@ -29,6 +29,8 @@ docs_shots/
 # 实验原型与全部测试文件(不纳入版本库)
 src/prototype/
 tests/
+pytest.ini
+requirements-dev.txt
 
 # ---------- 启动器打包产物与运行时日志 ----------
 build/

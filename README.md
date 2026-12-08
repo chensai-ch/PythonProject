@@ -172,18 +172,7 @@ run.py                        # 启动入口(含热重载)
 launcher.py                   # 一键启动器(本地版/网页版/停止,可打包 exe)
 AI编程助手.spec                # PyInstaller 打包配置
 requirements.txt              # 运行依赖(固定版本)
-requirements-dev.txt          # 开发/测试依赖
 .env.example                  # 环境变量样例
-pytest.ini                    # pytest 配置
-```
-
-## 测试
-
-测试套件位于本地 `tests/` 目录,未纳入仓库。开发时可安装 `requirements-dev.txt` 后运行:
-
-```bash
-pip install -r requirements-dev.txt
-python -m pytest
 ```
 
 ## API 端点
@@ -248,8 +237,7 @@ Agent 内部模型调用也用了 `ThreadPoolExecutor + timeout` 模式,避免 `
 - [x] Agent run 每步超时 + 总时限 + 步数上限三重保护
 - [x] 检索器统一管理(`retriever_service`),上传/删除文档全局生效;统计直接复用索引,不再每次请求重新切分全文
 - [x] 上传/删除的写盘与索引重建放到线程池,避免阻塞事件循环
-- [x] 本地测试套件(142 个用例,覆盖 retriever / llm / rag / tools / harness / 安全;测试文件不随仓库分发)
-- [x] 环境变量样例 `.env.example` + 开发依赖 `requirements-dev.txt`
+- [x] 环境变量样例 `.env.example`
 - [x] 安全响应头(CSP / nosniff / X-Frame-Options / Referrer-Policy / Permissions-Policy)
 - [x] 接口响应 `Cache-Control: no-store`,防止代码/分析结果被缓存
 - [x] 按客户端 IP 滑动窗口限流(昂贵端点 30 次/分,只读 120 次/分,超额 429 + Retry-After)
