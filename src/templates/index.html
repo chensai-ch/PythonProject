@@ -1,12 +1,14 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-app-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI 编程助手 · Lightweight Code Assistant</title>
-    <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="stylesheet" href="/static/css/style.css?v=26">
+    <script src="/static/js/theme-init.js?v=1"></script>
 </head>
 <body>
+    <div class="app-shell">
     <header class="topbar">
         <div class="brand">
             <div class="brand-mark">&lt;/&gt;</div>
@@ -21,14 +23,33 @@
             <button class="mode" data-mode="tests" role="tab">生成测试</button>
             <button class="mode" data-mode="convert" role="tab">代码转语言</button>
         </nav>
+        <div class="topbar-actions">
+            <a class="btn-tools" href="/" title="文本工具(字数统计 / JSON 格式化 / Base64 等)">🧰</a>
+            <button class="btn-help" id="help-btn" title="快捷键帮助">?</button>
+            <button class="btn-focus" id="focus-btn" title="专注模式(隐藏输出面板)">⛶</button>
+            <button class="btn-history" id="history-btn" title="历史记录">🕘</button>
+            <button class="btn-kb" id="kb-btn" title="知识库管理">📚</button>
+            <button class="btn-agent" id="agent-btn" title="Agent 面板">🤖</button>
+            <button class="btn-settings" id="llm-btn" title="模型设置(本地 / 在线 API)">⚙</button>
+            <button class="btn-theme" id="theme-btn" title="切换主题">
+                <span class="icon-moon">☾</span>
+                <span class="icon-sun">☀</span>
+            </button>
+        </div>
     </header>
 
     <main class="workspace">
         <!-- 左侧:输入 -->
         <section class="panel panel-input">
             <div class="panel-head">
-                <h2>代码输入</h2>
+                <h2 id="input-title">代码输入</h2>
                 <div class="panel-controls">
+                    <label class="field">
+                        <span>示例</span>
+                        <select id="sample-select">
+                            <option value="">— 选择示例 —</option>
+                        </select>
+                    </label>
                     <label class="field">
                         <span>语言</span>
                         <select id="language"></select>
@@ -37,24 +58,57 @@
                         <span>目标语言</span>
                         <select id="target-language"></select>
                     </label>
+                    <div class="font-size-ctrl" title="调整编辑器字号（支持 Ctrl+滚轮）">
+                        <button class="btn-font" id="font-dec" title="减小字号">A⁻</button>
+                        <span class="font-size-label" id="font-size-label">13</span>
+                        <button class="btn-font" id="font-inc" title="增大字号">A⁺</button>
+                    </div>
                 </div>
             </div>
-            <textarea id="code-input" spellcheck="false"
-                placeholder="在此粘贴你的代码…&#10;&#10;def hello(name):&#10;    print(f'Hello, {name}!')"></textarea>
+            <p class="mode-hint" id="mode-hint"></p>
+            <div class="code-editor">
+                <div class="line-numbers" id="line-numbers"></div>
+                <textarea id="code-input" spellcheck="false"
+                    placeholder="在此粘贴你的代码…&#10;&#10;def hello(name):&#10;    print(f'Hello, {name}!')"></textarea>
+            </div>
             <div class="input-foot">
                 <span class="line-count" id="line-count">0 行 · 0 字符</span>
-                <button class="btn-primary" id="analyze-btn">
-                    <span class="btn-label">开始分析</span>
-                    <span class="spinner" hidden></span>
-                </button>
+                <div class="input-actions">
+                    <button class="btn-secondary" id="clear-btn" title="清空代码和结果">
+                        <span>清空</span>
+                    </button>
+                    <button class="btn-secondary" id="cancel-btn" hidden title="取消本次等待">
+                        <span>取消</span>
+                    </button>
+                    <button class="btn-primary" id="analyze-btn">
+                        <span class="btn-label">开始分析</span>
+                        <span class="spinner" hidden></span>
+                    </button>
+                </div>
             </div>
         </section>
 
         <!-- 右侧:输出 -->
         <section class="panel panel-output">
             <div class="panel-head">
-                <h2>分析结果</h2>
-                <span class="meta" id="result-meta"></span>
+                <h2 id="output-title">分析结果</h2>
+                <div class="panel-controls">
+                    <span class="search-box" id="search-box" hidden>
+                        <input type="text" id="search-input" placeholder="搜索..." autocomplete="off">
+                        <span class="search-count" id="search-count"></span>
+                        <button class="search-nav" id="search-prev" title="上一个">↑</button>
+                        <button class="search-nav" id="search-next" title="下一个">↓</button>
+                    </span>
+                    <span class="meta" id="result-meta"></span>
+                    <button class="btn-copy" id="copy-btn" hidden title="复制结果到剪贴板">
+                        <span class="copy-icon">⎘</span>
+                        <span class="copy-label">复制结果</span>
+                    </button>
+                    <button class="btn-copy" id="download-btn" hidden title="导出为 Markdown 文件">
+                        <span class="copy-icon">↓</span>
+                        <span class="copy-label">导出</span>
+                    </button>
+                </div>
             </div>
             <div class="output-body" id="output">
                 <div class="placeholder">
@@ -69,8 +123,247 @@
     <footer class="statusbar">
         <span id="status">就绪</span>
         <span class="dot" id="status-dot"></span>
+        <span class="session-stats" id="session-stats"></span>
     </footer>
 
-    <script src="/static/js/app.js"></script>
+    <!-- 快捷键帮助弹窗 -->
+    <div class="modal-overlay" id="help-modal" hidden>
+        <div class="modal-card">
+            <div class="modal-head">
+                <h3>操作指南</h3>
+                <button class="modal-close" id="help-close" title="关闭">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="shortcut-row">
+                    <kbd>Tab</kbd>
+                    <span>在代码输入框中缩进（插入4个空格，不跳转焦点）</span>
+                </div>
+                <div class="shortcut-row">
+                    <kbd>Ctrl</kbd> + <kbd>Enter</kbd>
+                    <span>提交分析（等同于点击「开始分析」按钮）</span>
+                </div>
+                <div class="shortcut-row">
+                    <kbd>Ctrl</kbd> + <kbd>滚轮</kbd>
+                    <span>在输入区 / 输出区 / 其他空白处分别缩放输入框、输出框、整个界面（有上下限）</span>
+                </div>
+                <div class="shortcut-row">
+                    <kbd>Esc</kbd>
+                    <span>关闭当前弹窗</span>
+                </div>
+                <div class="shortcut-row">
+                    <kbd>⛶</kbd>
+                    <span>专注模式：隐藏输出面板，编辑区占满全宽</span>
+                </div>
+                <div class="shortcut-row">
+                    <kbd>🕘</kbd>
+                    <span>历史记录：查看/回看/删除最近 20 次分析</span>
+                </div>
+                <div class="shortcut-row">
+                    <kbd>📚</kbd>
+                    <span>知识库管理：上传文档、查看统计、快速检索</span>
+                </div>
+                <div class="shortcut-row">
+                    <kbd>⚙</kbd>
+                    <span>模型设置：切换本地 Ollama 或在线 API，填写地址/模型/Key 并测试连接</span>
+                </div>
+                <div class="shortcut-row">
+                    <kbd>A⁻ A⁺</kbd>
+                    <span>调整编辑器字号（11–18px，自动记忆）</span>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <p class="modal-tip">输入内容自动保存为草稿，刷新页面不丢失；结果区代码块右上角可单独复制</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 模型设置弹窗 -->
+    <div class="modal-overlay" id="llm-modal" hidden>
+        <div class="modal-card">
+            <div class="modal-head">
+                <h3>⚙ 模型设置</h3>
+                <button class="modal-close" id="llm-close" title="关闭">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="settings-status" id="llm-status">加载中...</div>
+                <div class="settings-form">
+                    <label class="settings-row">
+                        <span>接入方式</span>
+                        <select id="llm-provider"></select>
+                    </label>
+                    <label class="settings-row">
+                        <span>API 地址</span>
+                        <input type="text" id="llm-base" placeholder="https://…/v1" spellcheck="false" autocomplete="off">
+                    </label>
+                    <label class="settings-row">
+                        <span>模型名</span>
+                        <input type="text" id="llm-model" placeholder="如 qwen2.5-coder:7b" spellcheck="false" autocomplete="off">
+                    </label>
+                    <label class="settings-row">
+                        <span>API Key</span>
+                        <input type="password" id="llm-key" placeholder="本地模型可留空" autocomplete="off">
+                    </label>
+                    <label class="settings-row">
+                        <span>超时(秒)</span>
+                        <input type="number" id="llm-timeout" min="1" max="600" step="1" value="120">
+                    </label>
+                </div>
+                <p class="settings-hint" id="llm-hint"></p>
+                <div class="settings-key-state" id="llm-key-state"></div>
+            </div>
+            <div class="modal-foot settings-foot">
+                <p class="modal-tip">设置保存在本地 data/llm_settings.json，不会提交到仓库</p>
+                <div class="settings-actions">
+                    <button class="btn-secondary" id="llm-test-btn">测试连接</button>
+                    <button class="btn-primary" id="llm-save-btn">保存设置</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 知识库片段弹窗:点击结果区来源标签查看原文 -->
+    <div class="modal-overlay" id="rag-modal" hidden>
+        <div class="modal-card modal-card-wide">
+            <div class="modal-head">
+                <h3 id="rag-title">知识库片段</h3>
+                <button class="modal-close" id="rag-close" title="关闭">✕</button>
+            </div>
+            <div class="modal-body">
+                <p class="rag-snippet-meta" id="rag-meta"></p>
+                <div class="rag-snippet-body" id="rag-content"></div>
+            </div>
+            <div class="modal-foot modal-foot-row">
+                <p class="modal-tip">内容为本地知识库原文，本次回答即依据该片段生成</p>
+                <button class="btn-secondary btn-compact" id="rag-copy">复制原文</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 知识库管理弹窗 -->
+    <div class="modal-overlay" id="kb-modal" hidden>
+        <div class="modal-card modal-card-wide">
+            <div class="modal-head">
+                <h3>📚 知识库管理</h3>
+                <button class="modal-close" id="kb-close" title="关闭">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="kb-stats" id="kb-stats">
+                    <span class="kb-stat">文档: <b id="kb-total-sources">-</b></span>
+                    <span class="kb-stat">片段: <b id="kb-total-chunks">-</b></span>
+                    <span class="kb-stat">字符: <b id="kb-total-chars">-</b></span>
+                </div>
+                <div class="kb-section">
+                    <h4>上传文档</h4>
+                    <p class="kb-hint">支持 .md / .txt,自动切分并加入检索索引</p>
+                    <div class="kb-upload-row">
+                        <input type="file" id="kb-file" accept=".md,.txt" hidden>
+                        <button class="btn-secondary" id="kb-upload-btn">选择文件</button>
+                        <span class="kb-filename" id="kb-filename">未选择</span>
+                        <button class="btn-primary" id="kb-confirm-btn" disabled>上传</button>
+                    </div>
+                </div>
+                <div class="kb-section">
+                    <h4>文档列表</h4>
+                    <div class="kb-sources" id="kb-sources">
+                        <p class="kb-empty">加载中...</p>
+                    </div>
+                </div>
+                <div class="kb-section">
+                    <h4>快速检索</h4>
+                    <div class="kb-search-row">
+                        <input type="text" id="kb-query" placeholder="输入关键词,如 '代码解释' 或 'RAG 实现'" />
+                        <button class="btn-primary" id="kb-search-btn">检索</button>
+                    </div>
+                    <div class="kb-results" id="kb-results">
+                        <p class="kb-empty">输入关键词后点击检索,查看知识库中最相关的片段</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 文档详情弹窗:点击知识库列表中的文档查看全部片段 -->
+    <div class="modal-overlay" id="kb-doc-modal" hidden>
+        <div class="modal-card modal-card-wide">
+            <div class="modal-head">
+                <h3 id="kb-doc-title">文档详情</h3>
+                <button class="modal-close" id="kb-doc-close" title="关闭">✕</button>
+            </div>
+            <div class="modal-body">
+                <p class="rag-snippet-meta" id="kb-doc-meta"></p>
+                <div class="kb-doc-chunks" id="kb-doc-chunks"></div>
+            </div>
+            <div class="modal-foot">
+                <p class="modal-tip">展示该文档的全部片段，内容与检索索引中的原文一致</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 历史记录弹窗 -->
+    <div class="modal-overlay" id="history-modal" hidden>
+        <div class="modal-card modal-card-wide">
+            <div class="modal-head">
+                <h3>🕘 分析历史</h3>
+                <button class="modal-close" id="history-close" title="关闭">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="history-toolbar">
+                    <span class="history-count" id="history-count">0 条记录</span>
+                    <button class="btn-secondary" id="history-clear-btn">清空全部</button>
+                </div>
+                <p class="history-note">仅保存在本机浏览器,最多保留最近 20 条;点击“清空全部”立即删除。</p>
+                <div class="history-list" id="history-list">
+                    <p class="kb-empty">暂无历史记录,完成一次分析后自动保存</p>
+                </div>
+            </div>
+            <div class="modal-foot">
+                <p class="modal-tip">历史保存在浏览器本地(localStorage),最多保留最近 20 条</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Agent 面板弹窗 -->
+    <div class="modal-overlay" id="agent-modal" hidden>
+        <div class="modal-card modal-card-wide">
+            <div class="modal-head">
+                <h3>🤖 Agent 面板</h3>
+                <button class="modal-close" id="agent-close" title="关闭">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="agent-input-row">
+                    <textarea id="agent-goal" placeholder="输入 Agent 目标,例如:查询 RAG 架构,给出简要说明"
+                              rows="2" maxlength="500"></textarea>
+                    <button class="btn-primary" id="agent-run-btn">
+                        <span>运行 Agent</span>
+                        <span class="spinner" id="agent-spinner" hidden></span>
+                    </button>
+                </div>
+                <div class="agent-quick" id="agent-quick">
+                    <span class="agent-quick-label">快捷目标:</span>
+                    <button type="button" class="agent-chip" data-goal="查询知识库中 RAG 的实现要点，用 3 条以内说明">RAG 要点</button>
+                    <button type="button" class="agent-chip" data-goal="查询知识库中 Agent Harness 的循环步骤">Harness 步骤</button>
+                    <button type="button" class="agent-chip" data-goal="对比知识库中 RAG 检索与 Agent 工具调用的区别">RAG vs 工具调用</button>
+                </div>
+                <div class="agent-toolbar">
+                    <span class="agent-meta" id="agent-meta">就绪</span>
+                    <button class="btn-ghost btn-sm" id="agent-tools-btn" title="查看 Agent 可用的工具与参数">🧰 可用工具</button>
+                    <button class="btn-ghost btn-sm" id="agent-history-btn" title="查看最近运行记录">🕘 最近运行</button>
+                </div>
+                <div class="agent-tools" id="agent-tools" hidden></div>
+                <div class="agent-history" id="agent-history" hidden></div>
+                <div class="agent-steps" id="agent-steps">
+                    <p class="kb-empty">运行后将在此显示 Agent 步数与工具调用链</p>
+                </div>
+                <div class="agent-answer" id="agent-answer" hidden></div>
+            </div>
+            <div class="modal-foot">
+                <p class="modal-tip">单 Agent 循环:模型提调用 → 程序校验 → 工具执行 → 回传 → 继续或 final</p>
+            </div>
+        </div>
+    </div>
+
+    </div>
+
+    <script src="/bundle.js?v=36"></script>
 </body>
 </html>

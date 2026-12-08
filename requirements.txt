@@ -1,5 +1,9 @@
-fastapi>=0.115
-uvicorn[standard]>=0.30
-jinja2>=3.1
-python-multipart>=0.0.9
-pydantic>=2.10
+# 运行依赖:固定到当前验证过的版本,避免依赖漂移引入行为变化或供应链风险。
+# 升级流程:先在隔离环境安装新版本并跑完整测试,再同步修改本文件。
+fastapi==0.141.1
+starlette==1.6.0
+uvicorn[standard]==0.53.0
+jinja2==3.1.6
+python-multipart==0.0.32
+pydantic==2.13.5
+httpx==0.28.1

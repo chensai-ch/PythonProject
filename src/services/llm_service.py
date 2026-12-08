@@ -1,30 +1,28 @@
-"""LLM 服务(当前为 stub,后续接入真实代码大模型)。
+"""LLM 服务:真实调用 + RAG 增强,失败时降级到本地规则分析。
 
-后续实现方案:
-1. 在此处的 analyze() 中调用代码大模型(如 Qwen-Code、DeepSeek-Coder、StarCoder 等);
-2. 按 mode 拼装不同 system prompt;
-3. 可选流式输出(SSE),前端切换为 EventSource 接收。
-
-替换 stub 时保持本类公开方法签名不变,API 层无需改动。
+优先级:
+1. 已配置 Key 或端点为本机 → 真实调用
+2. 否则或调用失败 → mock_analyzer 的静态规则结果
 """
 from typing import Optional
 
 from src.api.schemas import AnalysisMode
+from src.services import code_precheck, llm_client, mock_analyzer, prompts, redact, retriever_service
 
-# 支持的源/目标语言(前端下拉)
 _LANGUAGES = [
     "auto", "Python", "JavaScript", "TypeScript", "Java", "C", "C++",
     "C#", "Go", "Rust", "Ruby", "PHP", "Swift", "Kotlin", "Scala",
     "SQL", "Shell", "HTML", "CSS",
 ]
 
+# 按模式限制输出长度:直接缩短生成时间,同时避免免费模型发散。
+# convert 需要完整目标代码 + 差异说明,额度相对更宽。
+_MAX_TOKENS = {"explain": 700, "bugs": 900, "tests": 1400, "convert": 2600}
+
 
 class LlmService:
-    """代码大模型服务封装。
-
-    当前 stub 行为:按模式返回一段固定格式的 mock Markdown,
-    让前端可以独立联调和展示。接入真实模型时替换 analyze() 实现即可。
-    """
+    def __init__(self, use_rag: bool = True):
+        self.use_rag = use_rag
 
     @staticmethod
     def supported_languages() -> list[str]:
@@ -36,71 +34,72 @@ class LlmService:
         language: str,
         mode: AnalysisMode,
         target_language: Optional[str] = None,
-    ) -> str:
-        # --- 后续接入真实 LLM 在此分模式拼 prompt ---
-        if mode == AnalysisMode.EXPLAIN:
-            return self._mock_explain(code, language)
-        if mode == AnalysisMode.BUGS:
-            return self._mock_bugs(code, language)
-        if mode == AnalysisMode.TESTS:
-            return self._mock_tests(code, language)
-        if mode == AnalysisMode.CONVERT:
-            return self._mock_convert(code, language, target_language or "Python")
-        return ""
+        precheck: Optional[dict] = None,
+        return_usage: bool = False,
+    ):
+        """返回 (result, rag_sources)；return_usage=True 时返回 (result, rag_sources, usage)。
 
-    # ---- mock 生成(占位,验证前端可用)----
-    def _mock_explain(self, code: str, language: str) -> str:
-        lines = code.strip().splitlines()
-        summary = (
-            f"## 代码解释\n\n"
-            f"**语言**: {language}\n"
-            f"**行数**: {len(lines)}\n\n"
-            f"### 功能概述\n"
-            f"这是一段 {language or '未识别'} 代码。AI 接入后将在此输出:\n"
-            f"- 代码的整体作用\n"
-            f"- 关键函数/类的职责\n"
-            f"- 算法或数据流说明\n\n"
-            f"### 逐行解读\n"
-            f"```{language if language != 'auto' else ''}\n{code.strip()}\n```\n\n"
-            f"> ⚠️ 当前为 stub 返回,接入代码大模型后会替换为真实分析。"
-        )
-        return summary
+        默认 2 元组以兼容既有调用方与测试；实验9 round1 起路由层传 return_usage=True
+        获取模型 Token 用量，供评测统计。
+        """
+        mode_val = mode.value if isinstance(mode, AnalysisMode) else mode
 
-    def _mock_bugs(self, code: str, language: str) -> str:
-        return (
-            f"## Bug 排查\n\n"
-            f"**语言**: {language}\n\n"
-            f"### 潜在问题\n"
-            f"AI 接入后将逐条列出:\n"
-            f"1. ⚠️ [行号] 问题类型 — 描述与修复建议\n"
-            f"2. ⚠️ [行号] 问题类型 — 描述与修复建议\n\n"
-            f"### 修复后代码\n"
-            f"```{language if language != 'auto' else ''}\n// 推荐的修复版本\n```\n\n"
-            f"> ⚠️ 当前为 stub 返回。"
-        )
+        # 本地离线预检:结构/风险/语言识别,供提示词复用;耗时在毫秒级
+        if precheck is None:
+            precheck = code_precheck.analyze(code, language)
+        prompt_language = language
+        if language in ("", "auto") and precheck.get("language") not in ("", "auto"):
+            prompt_language = precheck["language"]
 
-    def _mock_tests(self, code: str, language: str) -> str:
-        return (
-            f"## 单元测试\n\n"
-            f"**目标语言**: {language}\n\n"
-            f"### 测试用例\n"
-            f"AI 接入后将生成覆盖正常/边界/异常路径的测试:\n\n"
-            f"```{(language if language != 'auto' else 'python').lower()}\n"
-            f"# 自动生成的单元测试\nimport unittest\n\n"
-            f"class TestGenerated(unittest.TestCase):\n"
-            f"    def test_normal(self):\n"
-            f"        self.assertTrue(True)  # TODO: 替换为真实断言\n```\n\n"
-            f"> ⚠️ 当前为 stub 返回。"
-        )
+        # RAG: 检索相关片段
+        context_chunks = None
+        rag_sources = None
+        if self.use_rag:
+            query = code[:200] + " " + mode_val
+            context_chunks, rag_sources = retriever_service.search_context(query, top_k=2)
+            context_chunks = context_chunks or None
+            rag_sources = rag_sources or None
 
-    def _mock_convert(self, code: str, src: str, dst: str) -> str:
-        return (
-            f"## 代码转换\n\n"
-            f"**{src} → {dst}**\n\n"
-            f"### 转换结果\n"
-            f"```{dst.lower()}\n# 转换后的 {dst} 代码\n# TODO: 接入 LLM 后输出真实转换\n```\n\n"
-            f"### 转换说明\n"
-            f"- 语义对应的差异点\n"
-            f"- 需要手动调整的惯用法\n\n"
-            f"> ⚠️ 当前为 stub 返回。"
-        )
+        usage: dict = {}
+        # 真实 LLM 调用
+        if llm_client.is_available():
+            try:
+                messages = prompts.build_messages(
+                    code=code, language=prompt_language, mode=mode_val,
+                    target_language=target_language, context_chunks=context_chunks,
+                    precheck=precheck,
+                )
+                budget = _MAX_TOKENS.get(mode_val, 1200)
+                try:
+                    if return_usage:
+                        content, usage = await llm_client.chat(messages, max_tokens=budget, return_usage=True)
+                    else:
+                        content = await llm_client.chat(messages, max_tokens=budget)
+                except llm_client.LLMTruncatedError:
+                    # 推理型模型可能把额度用在推理上:放大上限重试一次,成功则无需降级
+                    bigger = min(budget * 2, 4000)
+                    if return_usage:
+                        content, usage = await llm_client.chat(messages, max_tokens=bigger, return_usage=True)
+                    else:
+                        content = await llm_client.chat(messages, max_tokens=bigger)
+                if return_usage:
+                    return content, rag_sources, usage
+                return content, rag_sources
+            except (llm_client.LLMConfigError, llm_client.LLMRequestError) as e:
+                result = f"⚠️ LLM 调用失败: {e}\n\n---\n\n" + mock_analyzer.analyze(
+                    redact.mask_for_prompt(code), prompt_language, mode_val, target_language,
+                )
+                if return_usage:
+                    return result, rag_sources, {}
+                return result, rag_sources
+
+        # 降级:本地规则分析
+        result = mock_analyzer.analyze(redact.mask_for_prompt(code), language, mode_val, target_language)
+        if context_chunks:
+            rag_bonus = "\n\n---\n\n**资料引用:**\n"
+            for c in context_chunks:
+                rag_bonus += f"-  [{c['source']}·片段{c['chunk_id']}]\n"
+            result += rag_bonus
+        if return_usage:
+            return result, rag_sources, {}
+        return result, rag_sources

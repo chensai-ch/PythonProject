@@ -1,7 +1,43 @@
+# ---------- 环境与本地配置 ----------
 .venv/
 venv/
 .env
 .credentials.yaml
+data/llm_settings.json
+data/uploads/
+
+# ---------- Python 缓存与编辑器 ----------
 __pycache__/
 *.pyc
+.pytest_cache/
 .idea/
+
+# ---------- 实验报告、生成脚本与产物(不纳入版本库) ----------
+gen_report*.py
+run_exp*.py
+draw_figs_exp*.py
+report_figs.py
+code_shot.py
+shot_exp*.py
+_check_report*.py
+test_exp5_modules.py
+exp*_report*.json
+exp*_runs/
+docs_shots/
+*.docx
+*.pdf
+# 实验原型与全部测试文件(不纳入版本库)
+src/prototype/
+tests/
+
+# ---------- 启动器打包产物与运行时日志 ----------
+build/
+dist/
+logs/
+tools/*.exe
+tools/*.log
+
+# ---------- 本地工具缓存 ----------
+.trae/
+.trae-html-share-packages/
+.screenshots/
